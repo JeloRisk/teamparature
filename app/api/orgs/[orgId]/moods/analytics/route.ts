@@ -62,6 +62,44 @@ export async function GET(
     if (periodDays > 1826)
         return NextResponse.json({ error: "Date ranges can be up to five years." }, { status: 400 })
     const boundaries = Array.from({ length: periodDays + 1 }, (_, index) => fromZonedTime(`${shiftDate(rangeStart, index)}T00:00:00`, timezone))
+
+    // The heatmap detail view only needs a compact daily mood summary. Keep it
+    // off the full analytics path, which also builds the yearly heatmap and
+    // weekday/comparison aggregates and made every period change unnecessarily slow.
+    if (fromParam || toParam) {
+        const rows = await Mood.aggregate([
+            { $match: { organization, date: { $gte: boundaries[0], $lt: boundaries[periodDays] } } },
+            { $project: {
+                mood: 1,
+                dateKey: { $dateToString: { format: "%Y-%m-%d", date: "$date", timezone } },
+            } },
+            { $group: {
+                _id: "$dateKey",
+                total: { $sum: 1 },
+                happy: { $sum: { $cond: [{ $eq: ["$mood", "happy"] }, 1, 0] } },
+                excited: { $sum: { $cond: [{ $eq: ["$mood", "excited"] }, 1, 0] } },
+                neutral: { $sum: { $cond: [{ $eq: ["$mood", "neutral"] }, 1, 0] } },
+                sad: { $sum: { $cond: [{ $eq: ["$mood", "sad"] }, 1, 0] } },
+                stressed: { $sum: { $cond: [{ $eq: ["$mood", "stressed"] }, 1, 0] } },
+            } },
+        ])
+        const byDate = new Map(rows.map(row => [row._id, row]))
+        const detailedSeries = boundaries.slice(0, periodDays).map(date => {
+            const dateKey = formatInTimeZone(date, timezone, "yyyy-MM-dd")
+            const row = byDate.get(dateKey)
+            return {
+                dateKey,
+                total: row?.total ?? 0,
+                happy: row?.happy ?? 0,
+                excited: row?.excited ?? 0,
+                neutral: row?.neutral ?? 0,
+                sad: row?.sad ?? 0,
+                stressed: row?.stressed ?? 0,
+            }
+        })
+        return NextResponse.json({ detailedSeries })
+    }
+
     const previousStart = shiftDate(rangeStart, -periodDays)
     const previousBoundaries = [fromZonedTime(`${previousStart}T00:00:00`, timezone), boundaries[0]]
     const weekdayBoundaries = boundaries
