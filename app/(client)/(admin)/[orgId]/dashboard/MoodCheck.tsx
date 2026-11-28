@@ -1,14 +1,17 @@
 "use client"
 
 import MoodIcon from "@/app/components/MoodIcon"
-import { Check } from "lucide-react"
+import { Check, ChevronLeft, X } from "lucide-react"
 import { useState } from "react"
 import { useMoodStore } from "@/app/stores/useMoodStore"
 import DailyCheckInPanel, { checkInMoods, MoodTile } from "./DailyCheckInPanel"
+import { Button } from "@/app/components/ui/button"
+import { Textarea } from "@/app/components/ui/textarea"
 
 import {
     Dialog,
     DialogContent,
+    DialogClose,
     DialogTitle,
     DialogDescription,
     DialogTrigger,
@@ -20,7 +23,6 @@ export default function MoodCheck({ orgId, compact = false }: { orgId: string; c
     const summary = useMoodStore(state => state.orgId === orgId ? state.summary : null)
     const addMood = useMoodStore(state => state.addMood)
     const [submitting, setSubmitting] = useState(false)
-    const [pendingMood, setPendingMood] = useState<AllowedMood | null>(null)
     const [error, setError] = useState("")
 
     const [open, setOpen] = useState(false)
@@ -28,26 +30,33 @@ export default function MoodCheck({ orgId, compact = false }: { orgId: string; c
     const [rank, setRank] = useState(3)
     const [note, setNote] = useState("")
 
-    const handleQuickSubmit = async (selectedMood: AllowedMood) => {
-        if (pendingMood || summary?.checkedInToday) return
-        setPendingMood(selectedMood)
+    const handleChooseMood = (selectedMood: AllowedMood) => {
+        if (submitting || summary?.checkedInToday) return
+        setMood(selectedMood)
+        setRank(0)
+        setNote("")
         setError("")
-        try {
-            await addMood({ orgId, mood: selectedMood, rank: 3, note: "" })
-        } catch {
-            setError("Could not save your check-in. Please try again.")
-        } finally {
-            setPendingMood(null)
+        setOpen(true)
+    }
+
+    const handleOpenChange = (nextOpen: boolean) => {
+        if (submitting) return
+        setOpen(nextOpen)
+        if (!nextOpen) {
+            setMood("")
+            setRank(3)
+            setNote("")
+            setError("")
         }
     }
 
     const handleSubmit = async () => {
-        if (!mood || submitting) return
+        if (!mood || !rank || submitting) return
 
         setSubmitting(true)
         setError("")
         try {
-            await addMood({ orgId, mood, rank, note })
+            await addMood({ orgId, mood, rank, note: note.trim() })
             setMood("")
             setRank(3)
             setNote("")
@@ -61,26 +70,84 @@ export default function MoodCheck({ orgId, compact = false }: { orgId: string; c
 
     if (compact) {
         return (
-            <DailyCheckInPanel summary={summary} previewMood={pendingMood ?? undefined} instruction={summary ? "Choose a mood to check in." : undefined}>
+            <>
+            <DailyCheckInPanel summary={summary} previewMood={mood || undefined} instruction={summary ? "Choose a mood to check in." : undefined}>
                 {summary && !summary.checkedInToday && <div className="space-y-2">
                     <div className="grid grid-cols-5 gap-1 @xs/checkin:gap-1.5 @md/checkin:gap-2" role="group" aria-label="Choose your mood">
                         {checkInMoods.map(option => (
                             <button
                                 key={option.value}
                                 type="button"
-                                disabled={pendingMood !== null}
-                                onClick={() => handleQuickSubmit(option.value)}
-                                aria-label={`Check in as ${option.label}`}
+                                disabled={submitting}
+                                onClick={() => handleChooseMood(option.value)}
+                                aria-label={`Choose ${option.label}`}
+                                aria-pressed={mood === option.value}
                                 className="group min-w-0 touch-manipulation rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-wait"
                             >
-                                <MoodTile option={option} selected={pendingMood === option.value} />
+                                <MoodTile option={option} selected={mood === option.value} />
                             </button>
                         ))}
                     </div>
-                    {pendingMood && <p className="text-sm text-muted-foreground" role="status">Saving your check-in…</p>}
                     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 </div>}
             </DailyCheckInPanel>
+            <Dialog open={open} onOpenChange={handleOpenChange}>
+                <DialogContent showCloseButton={false} className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 shadow-none sm:left-1/2 sm:top-1/2 sm:h-[min(38rem,88dvh)] sm:max-h-[90dvh] sm:w-[calc(100%-2rem)] sm:max-w-xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:overflow-y-auto sm:rounded-2xl sm:border sm:bg-card sm:shadow-lg">
+                    <header className="flex shrink-0 items-center gap-3 border-b border-border bg-background px-4 py-3 sm:sticky sm:top-0 sm:z-10 sm:bg-card sm:px-6 sm:py-4">
+                        <DialogClose asChild>
+                            <Button type="button" variant="ghost" size="icon" disabled={submitting} aria-label="Back to mood selection" className="-ml-2 size-10 rounded-full text-foreground sm:hidden">
+                                <ChevronLeft aria-hidden="true" className="size-5" />
+                            </Button>
+                        </DialogClose>
+                        <div className="min-w-0 flex-1">
+                            <DialogTitle className="text-base font-semibold sm:text-lg">Your check-in</DialogTitle>
+                            <DialogDescription className="mt-1">Choose an intensity and add a note if it helps.</DialogDescription>
+                        </div>
+                        <DialogClose asChild>
+                            <Button type="button" variant="ghost" size="icon" disabled={submitting} aria-label="Close check-in details" className="hidden size-9 rounded-full sm:inline-flex">
+                                <X aria-hidden="true" className="size-4" />
+                            </Button>
+                        </DialogClose>
+                    </header>
+                    <div className="flex min-h-0 flex-1 flex-col">
+                        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6">
+                            {mood && <div className="flex items-center gap-3 rounded-xl border border-border/70 bg-muted/40 p-3">
+                                <span className="grid size-11 shrink-0 place-items-center rounded-xl" style={{ backgroundColor: `var(--mood-${mood}-soft)` }}>
+                                    <MoodIcon mood={mood} variant="mobile" className="size-8" />
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-xs text-muted-foreground">Selected mood</p>
+                                    <p className="font-semibold capitalize">{mood}</p>
+                                </div>
+                                <DialogClose asChild>
+                                    <Button type="button" variant="ghost" disabled={submitting} className="min-h-10 px-3 text-sm text-primary">Change mood</Button>
+                                </DialogClose>
+                            </div>}
+                            <fieldset disabled={submitting} className="min-w-0">
+                                <legend className="font-semibold">How intense does it feel?</legend>
+                                <div className="mt-3 grid grid-cols-5 gap-2">
+                                    {[1, 2, 3, 4, 5].map(value => <label key={value} className="relative cursor-pointer has-disabled:cursor-default">
+                                        <input className="peer sr-only" type="radio" name="owner-intensity" value={value} checked={rank === value} onChange={() => setRank(value)} />
+                                        <span className="flex h-11 items-center justify-center rounded-xl bg-muted text-sm font-semibold tabular-nums text-muted-foreground peer-enabled:hover:brightness-95 peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring">{value}</span>
+                                    </label>)}
+                                </div>
+                                <div className="mt-2 flex justify-between text-xs text-muted-foreground"><span>Mild</span><span>Very strong</span></div>
+                            </fieldset>
+                            <div>
+                                <label htmlFor="owner-check-in-note" className="font-semibold">Add a note <span className="text-sm font-normal text-muted-foreground">(optional)</span></label>
+                                <Textarea id="owner-check-in-note" className="mt-2 rounded-xl shadow-none focus-visible:ring-ring/30" rows={4} maxLength={200} disabled={submitting} value={note} onChange={event => setNote(event.target.value)} placeholder="Anything you’d like to add?" />
+                                <p className="mt-1 text-right text-xs tabular-nums text-muted-foreground">{note.length}/200</p>
+                            </div>
+                            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+                            {submitting && <p className="sr-only" role="status">Saving your check-in…</p>}
+                        </div>
+                        <footer className="sticky bottom-0 z-10 shrink-0 border-t border-border bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:bg-card sm:px-6 sm:py-4">
+                            <Button type="button" onClick={handleSubmit} disabled={!mood || !rank || submitting} className="h-11 w-full rounded-lg px-5 shadow-none">{submitting ? "Saving…" : "Save check-in"}</Button>
+                        </footer>
+                    </div>
+                </DialogContent>
+            </Dialog>
+            </>
         )
     }
 
