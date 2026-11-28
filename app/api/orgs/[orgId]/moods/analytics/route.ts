@@ -15,7 +15,13 @@ export async function GET(
     req: Request,
     context: { params: Promise<{ orgId: string }> }
 ) {
+    const requestStartedAt = performance.now()
+    const timings: string[] = []
+    const recordTiming = (name: string, startedAt: number) => {
+        timings.push(`${name};dur=${(performance.now() - startedAt).toFixed(1)}`)
+    }
     const session = await getServerSession(authOptions)
+    recordTiming("session", requestStartedAt)
     if (!session?.user?.id)
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
@@ -23,12 +29,18 @@ export async function GET(
     if (!Types.ObjectId.isValid(orgId))
         return NextResponse.json({ error: "Invalid organization" }, { status: 400 })
 
+    const databaseStartedAt = performance.now()
     await connectDB()
+    recordTiming("db-connect", databaseStartedAt)
+    const permissionStartedAt = performance.now()
     const access = await requirePermission(session.user.id, orgId, "view_analytics")
+    recordTiming("permission", permissionStartedAt)
     if (access !== true) return access
 
     const organization = new Types.ObjectId(orgId)
+    const timezoneStartedAt = performance.now()
     const timezone = await getWorkspaceTimezone(orgId)
+    recordTiming("workspace-timezone", timezoneStartedAt)
     const params = new URL(req.url).searchParams
     const fromParam = params.get("from")
     const toParam = params.get("to")
@@ -67,6 +79,7 @@ export async function GET(
     // off the full analytics path, which also builds the yearly heatmap and
     // weekday/comparison aggregates and made every period change unnecessarily slow.
     if (fromParam || toParam) {
+        const aggregateStartedAt = performance.now()
         const rows = await Mood.aggregate([
             { $match: { organization, date: { $gte: boundaries[0], $lt: boundaries[periodDays] } } },
             { $project: {
@@ -97,7 +110,11 @@ export async function GET(
                 stressed: row?.stressed ?? 0,
             }
         })
-        return NextResponse.json({ detailedSeries })
+        recordTiming("range-aggregate", aggregateStartedAt)
+        timings.push(`handler;dur=${(performance.now() - requestStartedAt).toFixed(1)}`)
+        const response = NextResponse.json({ detailedSeries })
+        response.headers.set("Server-Timing", timings.join(", "))
+        return response
     }
 
     const previousStart = shiftDate(rangeStart, -periodDays)
