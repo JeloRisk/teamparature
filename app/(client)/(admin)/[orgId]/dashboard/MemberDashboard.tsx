@@ -95,7 +95,7 @@ function MemberCheckIn({ organization }: { organization: { _id: string; name: st
         <DailyCheckInPanel summary={summary} />
         <PersonalWeekCard orgId={orgId} summary={summary} />
     </div>
-    if (!summary || loadError) {
+    if (!summary) {
         return <DailyCheckInPanel summary={summary} details={loadError ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <p role="alert" className="text-sm text-muted-foreground">Couldn’t load your check-in status.</p>

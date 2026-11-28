@@ -2,8 +2,6 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Nunito, Titan_One } from "next/font/google";
 import "./globals.css";
 
-import "nprogress/nprogress.css";
-import TopProgressBarClientWrapper from "./components/TopProgressBarClientWrapper";
 import PwaServiceWorker from "./components/PwaServiceWorker";
 
 import { ReactNode } from "react";
@@ -66,7 +64,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <Provider>
           <AuthSync />
           <PwaServiceWorker />
-          <TopProgressBarClientWrapper />
           {children}
         </Provider>
       </body>

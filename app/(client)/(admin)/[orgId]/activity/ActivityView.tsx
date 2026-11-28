@@ -1,7 +1,7 @@
 "use client"
 
 import { TableSkeletonRows } from "@/app/components/loading/WorkspaceSkeletons"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Input } from "@/app/components/ui/input"
 import { History, RefreshCw, Search, ArrowUp, ArrowDown, ArrowUpDown, X, SlidersHorizontal, Mail, Settings2, Users } from "lucide-react"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/app/components/ui/sheet"
@@ -22,6 +22,10 @@ interface Entry {
     outcome: "pending" | "succeeded" | "failed"
     createdAt: string
 }
+
+const ACTIVITY_CACHE_MS = 30_000
+const ACTIVITY_CACHE_LIMIT = 24
+const activityCache = new Map<string, { activities: Entry[]; total: number; fetchedAt: number }>()
 
 const actionIcons: Record<ActivityAction, typeof History> = {
     member_removed: Users,
@@ -67,6 +71,7 @@ export default function ActivityView({ orgId, timezone }: { orgId: string; timez
     const [order, setOrder] = useState<"asc" | "desc">("desc")
     const [page, setPage] = useState(1)
     const [revision, setRevision] = useState(0)
+    const lastRevision = useRef(0)
     const [entries, setEntries] = useState<Entry[]>([])
     const [total, setTotal] = useState(0)
     const [loading, setLoading] = useState(true)
@@ -74,30 +79,48 @@ export default function ActivityView({ orgId, timezone }: { orgId: string; timez
 
     useEffect(() => {
         const controller = new AbortController()
-        const timeout = setTimeout(() => controller.abort(), 15000)
-        setLoading(true)
+        const query = new URLSearchParams({ action, page: String(page), search, start, end, sort, order })
+        const cacheKey = `${orgId}?${query}`
+        const cached = activityCache.get(cacheKey)
+        const forceRefresh = revision !== lastRevision.current
+        lastRevision.current = revision
+        let timeout: ReturnType<typeof setTimeout> | undefined
+        if (cached) {
+            setEntries(cached.activities)
+            setTotal(cached.total)
+            setLoading(false)
+        } else {
+            setLoading(true)
+        }
         setError("")
         async function load() {
+            timeout = setTimeout(() => controller.abort(), 15000)
             try {
-                const query = new URLSearchParams({ action, page: String(page), search, start, end, sort, order })
                 const res = await fetch(`/api/orgs/${orgId}/activity?${query}`, { signal: controller.signal })
                 const data = await res.json()
                 if (!res.ok) throw new Error(data.error || "Could not load activity")
                 if (controller.signal.aborted) return
                 const pages = Math.max(1, Math.ceil(data.total / 20))
                 if (page > pages) { setPage(pages); return }
-                setEntries(data.activities)
-                setTotal(data.total)
+                const result = { activities: data.activities as Entry[], total: data.total as number, fetchedAt: Date.now() }
+                activityCache.delete(cacheKey)
+                activityCache.set(cacheKey, result)
+                if (activityCache.size > ACTIVITY_CACHE_LIMIT) activityCache.delete(activityCache.keys().next().value!)
+                setEntries(result.activities)
+                setTotal(result.total)
             } catch (error) {
-                if (controller.signal.reason !== "unmounted")
+                if (controller.signal.reason !== "unmounted" && !cached)
                     setError(error instanceof Error && error.name !== "AbortError" ? error.message : "The request timed out. Please try again.")
             } finally {
-                clearTimeout(timeout)
+                if (timeout) clearTimeout(timeout)
                 if (controller.signal.reason !== "unmounted") setLoading(false)
             }
         }
-        const debounce = setTimeout(load, 250)
-        return () => { clearTimeout(debounce); clearTimeout(timeout); controller.abort("unmounted") }
+        if (cached && Date.now() - cached.fetchedAt < ACTIVITY_CACHE_MS && !forceRefresh) {
+            return () => controller.abort("unmounted")
+        }
+        const debounce = setTimeout(load, search ? 250 : 0)
+        return () => { clearTimeout(debounce); if (timeout) clearTimeout(timeout); controller.abort("unmounted") }
     }, [orgId, action, page, revision, search, start, end, sort, order])
 
     function changeSort(column: SortColumn) {

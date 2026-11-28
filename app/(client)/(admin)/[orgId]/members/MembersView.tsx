@@ -2,7 +2,7 @@
 
 import { invitationExpiry as expiryDate, invitationStatus as statusOf } from "@/lib/invitation-status"
 import { MembersSkeleton, TableSkeletonRows } from "@/app/components/loading/WorkspaceSkeletons"
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useParams } from "next/navigation"
 import { useSession } from "next-auth/react"
 import type { OrgInvitation } from "@/app/stores/orgs/useTeamStore"
@@ -25,6 +25,10 @@ import MemberActions from "./MemberActions"
 import WorkspaceAction from "../WorkspaceAction"
 import { Label } from "@/app/components/ui/label"
 
+const INVITATION_CACHE_MS = 30_000
+const INVITATION_CACHE_LIMIT = 24
+const invitationCache = new Map<string, { invitations: OrgInvitation[]; total: number; pending: number; fetchedAt: number }>()
+
 export default function MembersPage() {
     const { data: session } = useSession()
     const { orgId } = useParams<{ orgId: string }>()
@@ -41,6 +45,7 @@ export default function MembersPage() {
     const [listLoading, setListLoading] = useState(true)
     const [listError, setListError] = useState("")
     const [revision, setRevision] = useState(0)
+    const lastRevision = useRef(0)
     const [resending, setResending] = useState<string | null>(null)
     const [notice, setNotice] = useState("")
     const [resendError, setResendError] = useState("")
@@ -87,28 +92,47 @@ export default function MembersPage() {
             return
         }
         const controller = new AbortController()
-        const timer = setTimeout(async () => {
+        const query = new URLSearchParams({ page: String(page), status: statusFilter, role: roleFilter, search })
+        const cacheKey = `${orgId}?${query}`
+        const cached = invitationCache.get(cacheKey)
+        const forceRefresh = revision !== lastRevision.current
+        lastRevision.current = revision
+        if (cached) {
+            setInvitations(cached.invitations)
+            setTotal(cached.total)
+            setPendingCount(cached.pending)
+            setListLoading(false)
+        } else {
             setListLoading(true)
-            setListError("")
+        }
+        setListError("")
+        const load = async () => {
             try {
-                const query = new URLSearchParams({ page: String(page), status: statusFilter, role: roleFilter, search })
                 const res = await fetch(`/api/orgs/${orgId}/invite?${query}`, { signal: controller.signal })
                 const data = await res.json()
                 if (!res.ok) throw new Error(data.error || "Could not load invitations")
                 if (controller.signal.aborted) return
                 const pages = Math.max(1, Math.ceil(data.total / 10))
                 if (page > pages) { setPage(pages); return }
-                setInvitations(data.invitations)
-                setTotal(data.total)
-                setPendingCount(data.pending)
+                const result = { invitations: data.invitations as OrgInvitation[], total: data.total as number, pending: data.pending as number, fetchedAt: Date.now() }
+                invitationCache.delete(cacheKey)
+                invitationCache.set(cacheKey, result)
+                if (invitationCache.size > INVITATION_CACHE_LIMIT) invitationCache.delete(invitationCache.keys().next().value!)
+                setInvitations(result.invitations)
+                setTotal(result.total)
+                setPendingCount(result.pending)
             } catch (error) {
-                if (!controller.signal.aborted) setListError(getErrorMessage(error))
+                if (!controller.signal.aborted && !cached) setListError(getErrorMessage(error))
             } finally {
                 if (!controller.signal.aborted) setListLoading(false)
             }
-        }, 250)
+        }
+        if (cached && Date.now() - cached.fetchedAt < INVITATION_CACHE_MS && !forceRefresh) {
+            return () => controller.abort()
+        }
+        const timer = setTimeout(load, search ? 250 : 0)
         return () => { clearTimeout(timer); controller.abort() }
-    }, [orgId, role, page, statusFilter, roleFilter, search, revision, now])
+    }, [orgId, role, page, statusFilter, roleFilter, search, revision])
 
     async function resend(invite: OrgInvitation) {
         if (resending) return

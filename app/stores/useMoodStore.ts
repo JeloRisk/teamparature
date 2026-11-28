@@ -20,30 +20,46 @@ export interface MoodSummary {
 interface MoodState {
     summary: MoodSummary | null
     orgId: string | null
+    fetchedAt: number
     error: string | null
-    fetchSummary: (orgId: string) => Promise<void>
+    fetchSummary: (orgId: string, force?: boolean) => Promise<void>
     addMood: (data: { orgId: string; mood: Mood; rank: number; note: string }) => Promise<void>
 }
+
+const SUMMARY_CACHE_MS = 30_000
+const summaryRequests = new Map<string, Promise<void>>()
 
 export const useMoodStore = create<MoodState>((set, get) => ({
     summary: null,
     orgId: null,
+    fetchedAt: 0,
     error: null,
 
-    fetchSummary: async (orgId) => {
+    fetchSummary: async (orgId, force = false) => {
+        const state = get()
+        if (!force && state.orgId === orgId && state.summary && Date.now() - state.fetchedAt < SUMMARY_CACHE_MS) return
         set((state) => ({
             orgId,
             error: null,
             summary: state.orgId === orgId ? state.summary : null,
+            fetchedAt: state.orgId === orgId ? state.fetchedAt : 0,
         }))
-        try {
-            const res = await fetch(`/api/orgs/${orgId}/moods`)
-            if (!res.ok) throw new Error("Could not load mood summary")
-            const summary: MoodSummary = await res.json()
-            if (get().orgId === orgId) set({ summary })
-        } catch {
-            if (get().orgId === orgId) set({ error: "Could not load mood summary" })
-        }
+        const pending = summaryRequests.get(orgId)
+        if (pending) return pending
+        const request = (async () => {
+            try {
+                const res = await fetch(`/api/orgs/${orgId}/moods`)
+                if (!res.ok) throw new Error("Could not load mood summary")
+                const summary: MoodSummary = await res.json()
+                if (get().orgId === orgId) set({ summary, fetchedAt: Date.now(), error: null })
+            } catch {
+                if (get().orgId === orgId) set({ error: "Could not load mood summary" })
+            } finally {
+                summaryRequests.delete(orgId)
+            }
+        })()
+        summaryRequests.set(orgId, request)
+        return request
     },
 
     addMood: async ({ orgId, ...entry }) => {
@@ -53,7 +69,7 @@ export const useMoodStore = create<MoodState>((set, get) => ({
             body: JSON.stringify(entry),
         })
         if (res.status === 409) {
-            if (get().orgId === orgId) await get().fetchSummary(orgId)
+            if (get().orgId === orgId) await get().fetchSummary(orgId, true)
             return
         }
         if (!res.ok) throw new Error("Could not save your check-in. Please try again.")
@@ -62,6 +78,6 @@ export const useMoodStore = create<MoodState>((set, get) => ({
         set((state) => state.orgId === orgId && state.summary
             ? { summary: { ...state.summary, checkedInToday: true, ownCheckIn: { mood, date } } }
             : state)
-        if (get().orgId === orgId) await get().fetchSummary(orgId)
+        if (get().orgId === orgId) await get().fetchSummary(orgId, true)
     },
 }))

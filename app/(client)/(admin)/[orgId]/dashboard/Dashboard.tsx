@@ -2,7 +2,7 @@
 
 import { DashboardSkeleton } from "@/app/components/loading/WorkspaceSkeletons"
 import TeamTemperatureCard from "../TeamTemperatureCard"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { useMoodStore } from "@/app/stores/useMoodStore"
@@ -38,6 +38,9 @@ interface ActivityEntry {
     createdAt: string
 }
 
+const HOME_ACTIVITY_CACHE_MS = 30_000
+const homeActivityCache = new Map<string, { activities: ActivityEntry[]; fetchedAt: number }>()
+
 export default function Dashboard({ organization, ownerCount, memberCount }: DashboardProps) {
     const summary = useMoodStore(state => state.orgId === organization._id ? state.summary : null)
     const error = useMoodStore(state => state.orgId === organization._id ? state.error : null)
@@ -46,21 +49,39 @@ export default function Dashboard({ organization, ownerCount, memberCount }: Das
     const [activityLoading, setActivityLoading] = useState(true)
     const [activityError, setActivityError] = useState("")
     const [activityRevision, setActivityRevision] = useState(0)
+    const lastActivityRevision = useRef(0)
 
     useEffect(() => {
         const controller = new AbortController()
         let cancelled = false
         const timeout = setTimeout(() => controller.abort(), 15000)
-        setActivityLoading(true)
+        const cached = homeActivityCache.get(organization._id)
+        const forceRefresh = activityRevision !== lastActivityRevision.current
+        lastActivityRevision.current = activityRevision
+        if (cached) {
+            setActivity(cached.activities)
+            setActivityLoading(false)
+        } else {
+            setActivity([])
+            setActivityLoading(true)
+        }
         setActivityError("")
+        if (cached && Date.now() - cached.fetchedAt < HOME_ACTIVITY_CACHE_MS && !forceRefresh) {
+            clearTimeout(timeout)
+            return () => controller.abort()
+        }
         async function loadActivity() {
             try {
                 const response = await fetch(`/api/orgs/${organization._id}/activity?page=1&sort=newest`, { signal: controller.signal })
                 const data = await response.json()
                 if (!response.ok) throw new Error(data.error || "Could not load recent activity")
-                if (!controller.signal.aborted) setActivity((data.activities as ActivityEntry[]).slice(0, 5))
+                if (!controller.signal.aborted) {
+                    const activities = (data.activities as ActivityEntry[]).slice(0, 5)
+                    homeActivityCache.set(organization._id, { activities, fetchedAt: Date.now() })
+                    setActivity(activities)
+                }
             } catch (error) {
-                if (!cancelled) setActivityError(error instanceof Error && error.name !== "AbortError" ? error.message : "The request timed out. Please try again.")
+                if (!cancelled && !cached) setActivityError(error instanceof Error && error.name !== "AbortError" ? error.message : "The request timed out. Please try again.")
             } finally {
                 clearTimeout(timeout)
                 if (!cancelled) setActivityLoading(false)

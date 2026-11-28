@@ -116,6 +116,7 @@ function MobileWorkspaceSwitcher({ organization }: { organization: Workspace["or
 function DashboardContent({ children }: { children: ReactNode }) {
     const { organization, role } = useWorkspace()
     const pathname = usePathname()
+    const router = useRouter()
     const section = pathname?.split("/").at(-1) ?? ""
     const isAnalytics = pathname?.split("/").at(-1) === "analytics" && role === "owner"
     const breadcrumbLabel = ({
@@ -188,6 +189,10 @@ function DashboardContent({ children }: { children: ReactNode }) {
                         return <Link
                             key={href}
                             href={href}
+                            prefetch={true}
+                            onPointerEnter={() => router.prefetch(href)}
+                            onPointerDown={() => router.prefetch(href)}
+                            onFocus={() => router.prefetch(href)}
                             aria-label={label}
                             title={label}
                             aria-current={isActive ? "page" : undefined}
