@@ -77,6 +77,7 @@ function dateCounts(counts: Partial<Record<HeatmapMood, number>> = {}) {
 export function HeatmapDetailContent({ orgId, timezone, start, end, latestDate, onRangeChange, mobileHeader }: HeatmapDateRange & {
     orgId: string;
     timezone: string;
+    year: number;
     days?: HeatmapDay[];
     latestDate: string;
     onRangeChange?: (range: HeatmapDateRange) => void;
@@ -85,9 +86,14 @@ export function HeatmapDetailContent({ orgId, timezone, start, end, latestDate, 
     const rangeKey = `${orgId}:${start}:${end}`;
     const [rangeData, setRangeData] = useState<{ key: string; days: HeatmapDay[]; error?: string } | null>(null);
     const [rangeRetry, setRangeRetry] = useState(0);
-    const loading = rangeData?.key !== rangeKey;
-    const error = rangeData?.key === rangeKey ? rangeData.error : undefined;
+    // The analytics payload already includes every mood day for the selected
+    // heatmap year. Reuse it for same-year detail navigation instead of
+    // waiting for another request every time the arrows move.
+    const hasYearData = Boolean(days && Number(start.slice(0, 4)) === year && Number(end.slice(0, 4)) === year);
+    const loading = !hasYearData && rangeData?.key !== rangeKey;
+    const error = hasYearData ? undefined : rangeData?.key === rangeKey ? rangeData.error : undefined;
     useEffect(() => {
+        if (days && Number(start.slice(0, 4)) === year && Number(end.slice(0, 4)) === year) return;
         const controller = new AbortController();
         const timeout = window.setTimeout(() => controller.abort(), 20000);
         const query = new URLSearchParams({ from: start, to: end });
@@ -103,7 +109,7 @@ export function HeatmapDetailContent({ orgId, timezone, start, end, latestDate, 
             .finally(() => window.clearTimeout(timeout));
         let cancelled = false;
         return () => { cancelled = true; window.clearTimeout(timeout); controller.abort(); };
-    }, [orgId, start, end, rangeKey, rangeRetry]);
+    }, [days, year, orgId, start, end, rangeKey, rangeRetry]);
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
     const [checkIns, setCheckIns] = useState<CheckInItem[]>([]);
     const [checkInsDate, setCheckInsDate] = useState<string | null>(null);
@@ -185,12 +191,13 @@ export function HeatmapDetailContent({ orgId, timezone, start, end, latestDate, 
         return () => controller.abort();
     }, [checkInsRetry, end, orgId, selectedDate, start]);
     const daily = useMemo(() => {
-        const rowsByDate = new Map((rangeData?.key === rangeKey ? rangeData.days : []).map(day => [day.date, day] as const));
+        const sourceDays = hasYearData ? days ?? [] : rangeData?.key === rangeKey ? rangeData.days : [];
+        const rowsByDate = new Map(sourceDays.map(day => [day.date, day] as const));
         return dateKeysBetween(start, end).map(date => {
             const row = rowsByDate.get(date);
             return { date, total: row?.total ?? 0, counts: dateCounts(row?.counts) };
         });
-    }, [rangeData, rangeKey, end, start]);
+    }, [days, hasYearData, rangeData, rangeKey, end, start]);
     const totals = dateCounts();
     let total = 0;
     for (const day of daily) {

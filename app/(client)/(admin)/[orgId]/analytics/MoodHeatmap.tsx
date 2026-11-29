@@ -341,13 +341,13 @@ export default function MoodHeatmap({ orgId, timezone, moods, days, year, asOfDa
                     <DialogDescription id="heatmap-detail-description" className="sr-only">Mood check-ins by day and mood.</DialogDescription>
                 </DialogHeader>
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6 sm:pb-6">
-                    <HeatmapDetailContent orgId={orgId} timezone={timezone} start={selectedRange.start} end={selectedRange.end} days={days} latestDate={latestDate} onRangeChange={setSelectedRange} />
+                    <HeatmapDetailContent orgId={orgId} timezone={timezone} start={selectedRange.start} end={selectedRange.end} year={year} days={days} latestDate={latestDate} onRangeChange={setSelectedRange} />
                 </div>
             </DialogContent>}
         </Dialog>
         {mobileRange && <main className="fixed inset-0 z-[100] overflow-y-auto bg-background pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] text-foreground md:hidden">
             <div className="mx-auto w-full max-w-3xl px-4 pb-5 pt-0 sm:px-6">
-                <HeatmapDetailContent orgId={orgId} timezone={timezone} start={mobileRange.start} end={mobileRange.end} days={days} latestDate={latestDate} mobileHeader={<header className="flex items-center gap-3 border-b border-border/70 bg-background px-4 py-3">
+                <HeatmapDetailContent orgId={orgId} timezone={timezone} start={mobileRange.start} end={mobileRange.end} year={year} days={days} latestDate={latestDate} mobileHeader={<header className="flex items-center gap-3 border-b border-border/70 bg-background px-4 py-3">
                     <button type="button" onClick={closeMobileDetail} aria-label="Back to emotion heatmap" className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                         <ArrowLeft aria-hidden="true" className="size-5" />
                     </button>
