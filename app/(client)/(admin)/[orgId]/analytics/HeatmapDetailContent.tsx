@@ -74,7 +74,7 @@ function dateCounts(counts: Partial<Record<HeatmapMood, number>> = {}) {
     return Object.fromEntries(heatmapMoods.map(mood => [mood, counts[mood] ?? 0])) as Record<HeatmapMood, number>;
 }
 
-export function HeatmapDetailContent({ orgId, timezone, start, end, latestDate, onRangeChange, mobileHeader }: HeatmapDateRange & {
+export function HeatmapDetailContent({ orgId, timezone, start, end, year, days, latestDate, onRangeChange, mobileHeader }: HeatmapDateRange & {
     orgId: string;
     timezone: string;
     year: number;
