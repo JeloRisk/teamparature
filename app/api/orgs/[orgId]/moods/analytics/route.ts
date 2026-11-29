@@ -119,16 +119,13 @@ export async function GET(
 
     const previousStart = shiftDate(rangeStart, -periodDays)
     const previousBoundaries = [fromZonedTime(`${previousStart}T00:00:00`, timezone), boundaries[0]]
-    const weekdayBoundaries = boundaries
-    const activeMemberships = await Membership.find({ organization, isActive: true }).select("user").lean()
-    const activeUserIds = activeMemberships.map(membership => membership.user)
     const currentYear = Number(formatInTimeZone(new Date(), timezone, "yyyy"))
     const requestedYear = Number(params.get("year") ?? currentYear)
     if (!Number.isInteger(requestedYear) || requestedYear < 2000 || requestedYear > currentYear)
         return NextResponse.json({ error: `Choose a year from 2000 to ${currentYear}.` }, { status: 400 })
     const year = requestedYear
     const heatmapAsOfDate = year === currentYear ? today : `${year}-12-31`
-    const [[period], daily, [previousPeriod], weekdayMoodRows, heatmap, heatmapDays] = await Promise.all([
+    const [[period], daily, [previousPeriod], heatmapDays, activeMemberships] = await Promise.all([
         Mood.aggregate([
             { $match: { organization, date: { $gte: boundaries[0], $lt: boundaries[periodDays] } } },
             { $facet: {
@@ -141,7 +138,7 @@ export async function GET(
                     } },
                     { $project: { count: 1, rankSum: 1, uniqueUsers: { $size: "$users" } } },
                 ],
-                participants: [{ $match: { user: { $in: activeUserIds } } }, { $group: { _id: "$user" } }, { $count: "count" }],
+                participants: [{ $group: { _id: "$user" } }],
             } },
         ]),
         Mood.aggregate([
@@ -170,36 +167,6 @@ export async function GET(
             } },
         ]),
         Mood.aggregate([
-            { $match: { organization, date: { $gte: weekdayBoundaries[0], $lt: weekdayBoundaries[periodDays] } } },
-            { $project: { mood: 1, weekday: { $dayOfWeek: { date: "$date", timezone } } } },
-            { $group: { _id: { weekday: "$weekday", mood: "$mood" }, count: { $sum: 1 } } },
-        ]),
-        Mood.aggregate([
-            { $match: { organization, date: {
-                $gte: fromZonedTime(`${year}-01-01T00:00:00`, timezone),
-                $lt: fromZonedTime(`${year + 1}-01-01T00:00:00`, timezone),
-            } } },
-            { $project: {
-                mood: 1,
-                parts: { $dateToParts: { date: "$date", timezone } },
-            } },
-            { $group: {
-                _id: {
-                    month: "$parts.month",
-                    week: { $ceil: { $divide: ["$parts.day", 7] } },
-                    mood: "$mood",
-                },
-                count: { $sum: 1 },
-            } },
-            { $group: {
-                _id: { month: "$_id.month", week: "$_id.week" },
-                total: { $sum: "$count" },
-                counts: { $push: { k: "$_id.mood", v: "$count" } },
-            } },
-            { $project: { _id: 0, month: "$_id.month", week: "$_id.week", total: 1, counts: { $arrayToObject: "$counts" } } },
-
-        ]),
-        Mood.aggregate([
             { $match: { organization, date: {
                 $gte: fromZonedTime(`${year}-01-01T00:00:00`, timezone),
                 $lt: fromZonedTime(`${year + 1}-01-01T00:00:00`, timezone),
@@ -217,9 +184,24 @@ export async function GET(
             { $project: { _id: 0, date: "$_id", total: 1, counts: { $arrayToObject: "$counts" } } },
             { $sort: { date: 1 } },
         ]),
+        Membership.find({ organization, isActive: true }).select("user").lean(),
     ])
 
-    const moodTypes = ["happy", "excited", "neutral", "sad", "stressed"]
+    const moodTypes: HeatmapMood[] = ["happy", "excited", "neutral", "sad", "stressed"]
+    const heatmapCells = new Map<string, HeatmapCell>()
+    for (const day of heatmapDays as Array<HeatmapDay & { counts: Partial<Record<HeatmapMood, number>> }>) {
+        const [, month, dayOfMonth] = day.date.split("-").map(Number)
+        const week = Math.ceil(dayOfMonth / 7)
+        const key = `${month}:${week}`
+        const cell = heatmapCells.get(key) ?? { month, week, total: 0, counts: {} }
+        cell.total += day.total
+        for (const mood of moodTypes) {
+            const count = day.counts[mood] ?? 0
+            if (count) cell.counts[mood] = (cell.counts[mood] ?? 0) + count
+        }
+        heatmapCells.set(key, cell)
+    }
+    const heatmap = Array.from(heatmapCells.values())
     const totalLogs = period.moods.reduce((sum: number, row: { count: number }) => sum + row.count, 0)
     const rankSum = period.moods.reduce((sum: number, row: { rankSum: number }) => sum + row.rankSum, 0)
     const avgRank = totalLogs ? rankSum / totalLogs : null
@@ -236,18 +218,22 @@ export async function GET(
     const moodCounts = Object.fromEntries(moodTypes.map(mood => [mood, moodMetrics[mood].count]))
     const positive = moodCounts.happy + moodCounts.excited
     const negative = moodCounts.sad + moodCounts.stressed
-    const participants = period.participants[0]?.count ?? 0
+    const activeUserIds = new Set(activeMemberships.map(membership => String(membership.user)))
+    const participants = period.participants.reduce((count: number, row: { _id: unknown }) => count + Number(activeUserIds.has(String(row._id))), 0)
     const activeMembers = activeMemberships.length
     const previousTotalLogs = previousPeriod?.total ?? 0
     const previousTemperature = positiveShare(previousPeriod?.positive ?? 0, 0, previousTotalLogs)
-    const weekdayMoods = Array.from({ length: 7 }, (_, index) => {
-        const weekday = index + 1
-        const counts = Object.fromEntries(moodTypes.map(mood => [
-            mood,
-            weekdayMoodRows.find(row => row?._id?.weekday === weekday && row?._id?.mood === mood)?.count ?? 0,
-        ]))
-        return { weekday, counts, total: Object.values(counts).reduce((sum, count) => sum + count, 0) }
-    })
+    const weekdayMoods = Array.from({ length: 7 }, (_, index) => ({
+        weekday: index + 1,
+        counts: Object.fromEntries(moodTypes.map(mood => [mood, 0])) as Record<HeatmapMood, number>,
+        total: 0,
+    }))
+    for (const day of daily) {
+        const weekday = (Number(formatInTimeZone(day._id, timezone, "i")) % 7) + 1
+        const weekdaySummary = weekdayMoods[weekday - 1]
+        weekdaySummary.total += day.total
+        for (const mood of moodTypes) weekdaySummary.counts[mood] += day[mood] ?? 0
+    }
     const detailedSeries = boundaries.slice(0, periodDays).map(date => {
         const row = daily.find(row => row._id.getTime() === date.getTime())
         const happy = row?.happy ?? 0
