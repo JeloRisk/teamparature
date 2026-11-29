@@ -111,11 +111,10 @@ export function HeatmapDetailContent({ orgId, timezone, start, end, year, days, 
         return () => { cancelled = true; window.clearTimeout(timeout); controller.abort(); };
     }, [days, year, orgId, start, end, rangeKey, rangeRetry]);
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
-    const [checkIns, setCheckIns] = useState<CheckInItem[]>([]);
-    const [checkInsDate, setCheckInsDate] = useState<string | null>(null);
-    const [checkInsLoading, setCheckInsLoading] = useState(false);
-    const [checkInsError, setCheckInsError] = useState<string | null>(null);
-    const [checkInsRetry, setCheckInsRetry] = useState(0);
+    const [activityRange, setActivityRange] = useState<{ key: string; byDate: Record<string, CheckInItem[]>; error?: string; fetchedAt: number } | null>(null);
+    const [activityRetry, setActivityRetry] = useState(0);
+    const activityCache = useRef(new Map<string, { byDate: Record<string, CheckInItem[]>; fetchedAt: number }>());
+    const activityRequests = useRef(new Map<string, Promise<Record<string, CheckInItem[]>>>());
     const [periodView, setPeriodView] = useState<"day" | "week">(start === end ? "day" : "week");
     const [periodMenuOpen, setPeriodMenuOpen] = useState(false);
     const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -165,31 +164,44 @@ export function HeatmapDetailContent({ orgId, timezone, start, end, year, days, 
         setSelectedDate(null);
     }, [start, end]);
     useEffect(() => {
-        const activeDate = selectedDate ?? (start === end ? start : null);
-        if (!activeDate) {
-            setCheckIns([]);
-            setCheckInsLoading(false);
-            setCheckInsError(null);
+        const key = `${orgId}:${start}:${end}`;
+        const cached = activityCache.current.get(key);
+        if (cached && Date.now() - cached.fetchedAt < 30_000) {
+            setActivityRange({ key, ...cached });
             return;
         }
-        const controller = new AbortController();
-        setCheckIns([]);
-        setCheckInsLoading(true);
-        setCheckInsError(null);
-        fetch(`/api/orgs/${orgId}/moods/analytics/check-ins?date=${activeDate}`, { signal: controller.signal })
-            .then(async response => {
-                const body = await response.json() as { checkIns?: CheckInItem[]; error?: string };
-                if (!response.ok) throw new Error(body.error || "Could not load check-ins.");
-                if (!controller.signal.aborted) { setCheckIns(body.checkIns ?? []); setCheckInsDate(activeDate); }
+        let cancelled = false;
+        setActivityRange(null);
+        let request = activityRequests.current.get(key);
+        if (!request) {
+            const query = new URLSearchParams({ from: start, to: end });
+            request = fetch(`/api/orgs/${orgId}/moods/analytics/check-ins?${query}`, { signal: AbortSignal.timeout(20000) })
+                .then(async response => {
+                    const body = await response.json() as { checkInsByDate?: Record<string, CheckInItem[]>; error?: string };
+                    if (!response.ok || !body.checkInsByDate) throw new Error(body.error || "Could not load check-ins.");
+                    const result = { byDate: body.checkInsByDate, fetchedAt: Date.now() };
+                    activityCache.current.set(key, result);
+                    if (activityCache.current.size > 16) {
+                        const oldestKey = activityCache.current.keys().next().value;
+                        if (oldestKey) activityCache.current.delete(oldestKey);
+                    }
+                    return result.byDate;
+                });
+            activityRequests.current.set(key, request);
+            request.then(
+                () => activityRequests.current.delete(key),
+                () => activityRequests.current.delete(key),
+            );
+        }
+        request
+            .then(byDate => {
+                if (!cancelled) setActivityRange({ key, byDate, fetchedAt: Date.now() });
             })
             .catch((reason: unknown) => {
-                if (!controller.signal.aborted) setCheckInsError(reason instanceof Error ? reason.message : "Could not load check-ins.");
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) setCheckInsLoading(false);
+                if (!cancelled) setActivityRange({ key, byDate: {}, fetchedAt: Date.now(), error: reason instanceof Error ? reason.message : "Could not load check-ins." });
             });
-        return () => controller.abort();
-    }, [checkInsRetry, end, orgId, selectedDate, start]);
+        return () => { cancelled = true; };
+    }, [activityRetry, end, orgId, start]);
     const daily = useMemo(() => {
         const sourceDays = hasYearData ? days ?? [] : rangeData?.key === rangeKey ? rangeData.days : [];
         const rowsByDate = new Map(sourceDays.map(day => [day.date, day] as const));
@@ -209,6 +221,10 @@ export function HeatmapDetailContent({ orgId, timezone, start, end, year, days, 
     const maxMoodCount = Math.max(0, ...activeMoods.map(mood => totals[mood]));
     const maxDayTotal = Math.max(1, ...daily.map(day => day.total));
     const activeDate = selectedDate ?? (start === end ? start : null);
+    const currentActivityRange = activityRange?.key === rangeKey ? activityRange : null;
+    const checkIns = activeDate && currentActivityRange ? currentActivityRange.byDate[activeDate] ?? [] : [];
+    const checkInsLoading = Boolean(activeDate && !currentActivityRange);
+    const checkInsError = currentActivityRange?.error;
     const selectedDay = activeDate ? daily.find(day => day.date === activeDate) : undefined;
     const breakdownCounts = selectedDay?.counts ?? totals;
     const breakdownTotal = selectedDay?.total ?? total;
@@ -539,10 +555,10 @@ export function HeatmapDetailContent({ orgId, timezone, start, end, year, days, 
                 <h3 id="heatmap-check-in-activity" className="text-sm font-semibold text-foreground">Check-in activity</h3>
                 <span className="text-xs tabular-nums text-muted-foreground">{selectedDay.total} {selectedDay.total === 1 ? "check-in" : "check-ins"}</span>
             </div>
-            {checkInsLoading || (!checkInsError && checkInsDate !== activeDate) ? <p role="status" className="mt-4 text-sm text-muted-foreground">Loading check-ins…</p>
+            {checkInsLoading ? <p role="status" className="mt-4 text-sm text-muted-foreground">Loading check-ins…</p>
                 : checkInsError ? <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/60 px-3 py-3 text-sm">
                     <span className="text-muted-foreground">{checkInsError}</span>
-                    <button type="button" onClick={() => setCheckInsRetry(value => value + 1)} className="min-h-9 rounded-lg px-3 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Try again</button>
+                    <button type="button" onClick={() => setActivityRetry(value => value + 1)} className="min-h-9 rounded-lg px-3 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Try again</button>
                 </div>
                     : checkIns.length > 0 ? <ul className="mt-2 divide-y divide-border/70">
                         {checkIns.map(checkIn => <li key={checkIn.id} className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 py-3">
