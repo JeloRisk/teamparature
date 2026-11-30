@@ -3,7 +3,7 @@ import { create } from "zustand"
 
 type Mood = "happy" | "neutral" | "sad" | "stressed" | "excited"
 type Trend = Record<Mood, number> & { day: string }
-export type OwnCheckIn = { mood: Mood; date: string }
+export type OwnCheckIn = { mood: Mood; date: string; rank?: number }
 export type OwnRecentCheckIn = OwnCheckIn & { rank: number }
 
 export interface MoodSummary {
@@ -76,7 +76,7 @@ export const useMoodStore = create<MoodState>((set, get) => ({
         const { mood, date }: OwnCheckIn = await res.json()
         useMoodAnalyticsStore.setState({ fetchedAt: 0 })
         set((state) => state.orgId === orgId && state.summary
-            ? { summary: { ...state.summary, checkedInToday: true, ownCheckIn: { mood, date } } }
+            ? { summary: { ...state.summary, checkedInToday: true, ownCheckIn: { mood, date, rank: entry.rank } } }
             : state)
         if (get().orgId === orgId) await get().fetchSummary(orgId, true)
     },

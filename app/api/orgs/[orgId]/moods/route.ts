@@ -32,7 +32,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ orgId: 
 
     const checkInQuery = Mood.findOne({ organization, user, date: { $gte: today, $lt: days[7] } })
         .sort({ date: -1 })
-        .select("mood date -_id")
+        .select("mood date rank -_id")
         .lean()
 
     if (membership.role !== "owner") {

@@ -48,15 +48,18 @@ export default function DailyCheckInPanel({ summary, previewMood, instruction, c
     if (checkedIn) {
         return (
             <section aria-labelledby="daily-check-in-heading" className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
-                <div aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-accent">
+                <div aria-hidden="true" className="relative grid size-12 shrink-0 place-items-center rounded-xl bg-accent">
                     {saved ? <MoodIcon mood={saved.mood} variant="mobile" className="size-9" /> : <CircleCheck className="size-6 text-primary" />}
+                    {saved && <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full border-2 border-card bg-primary text-primary-foreground"><CircleCheck aria-hidden="true" className="size-3" /></span>}
                 </div>
-                <div aria-live="polite">
-                    <h1 id="daily-check-in-heading" className="text-lg font-semibold leading-tight">Checked in today</h1>
-                    {saved && <p className="mt-1 text-sm text-muted-foreground">
-                        <span className="capitalize">{saved.mood}</span>{" · "}
+                <div aria-live="polite" className="min-w-0">
+                    <h1 id="daily-check-in-heading" className="text-base font-semibold leading-tight sm:text-lg">Your check-in is saved</h1>
+                    {saved && <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
+                        <span className="font-medium capitalize text-foreground">{saved.mood}</span>
+                        {typeof saved.rank === "number" && <span>Intensity {saved.rank}/5</span>}
+                        <span aria-hidden="true">·</span>
                         <time dateTime={saved.date}>{new Date(saved.date).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone })}</time>
-                    </p>}
+                    </div>}
                 </div>
             </section>
         )
