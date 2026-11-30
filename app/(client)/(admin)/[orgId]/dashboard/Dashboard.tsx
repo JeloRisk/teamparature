@@ -121,7 +121,13 @@ export default function Dashboard({ organization, ownerCount, memberCount }: Das
                     <p className="text-xs text-muted-foreground @md/home:text-sm">Last 7 days</p>
                 </header>
                 <div className="grid grid-cols-2 gap-3 @md/home:gap-4 @3xl/home:grid-cols-[1.25fr_1fr_1fr_1fr]">
-                    <TeamTemperatureCard periodLabel={selected?.day} items={distribution} total={displayTotal} available={Boolean(summary)} />
+                    <TeamTemperatureCard
+                        periodLabel={selected?.dateLabel}
+                        items={distribution}
+                        total={displayTotal}
+                        previousWeek={summary?.previousWeek}
+                        available={Boolean(summary)}
+                    />
                     <section className={panel} aria-labelledby="dashboard-participation-heading">
                         <h3 id="dashboard-participation-heading" className="text-sm leading-5 @md/home:text-base">Participation</h3>
                         <p className="mt-2 text-3xl font-semibold leading-none tracking-tight tabular-nums @md/home:text-4xl">
@@ -152,29 +158,24 @@ export default function Dashboard({ organization, ownerCount, memberCount }: Das
                                 <h2 id="weekly-chart-heading" className="text-lg leading-6">Daily check-ins</h2>
                                 <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Last 7 days</p>
                             </div>
-                            <Link href={`/${organization._id}/analytics`} className={sectionLink}>
-                                View analytics
-                                <ArrowRight className="size-4" aria-hidden="true" />
-                            </Link>
+                            <div className="flex items-center gap-1">
+                                {selected && <button type="button" className={sectionLink} onClick={() => setSelectedDay(null)}>Whole week</button>}
+                                <Link href={`/${organization._id}/analytics`} className={sectionLink}>
+                                    View analytics
+                                    <ArrowRight className="size-4" aria-hidden="true" />
+                                </Link>
+                            </div>
                         </div>
-                        <p className="text-xs text-muted-foreground">Select a day to filter the mood breakdown.</p>
+                        <p className="text-xs text-muted-foreground">Select a day to update its mood mix above.</p>
                         <div className="mt-3 grid grid-cols-7 gap-1">
-                            {trend.map((day, index) => <button key={day.day} type="button" aria-pressed={selected?.day === day.day} aria-label={`${day.day}, ${totals[index]} check-ins`} onClick={() => setSelectedDay(selected?.day === day.day ? null : day.day)} className="min-w-0 rounded-lg px-1 py-2 text-xs hover:bg-muted focus-visible:outline-ring aria-pressed:bg-accent aria-pressed:ring-2 aria-pressed:ring-primary">
+                            {trend.map((day, index) => <button key={day.day} type="button" aria-pressed={selected?.day === day.day} aria-label={`${day.day}, ${day.dateLabel}, ${totals[index]} check-ins`} onClick={() => setSelectedDay(selected?.day === day.day ? null : day.day)} className="min-w-0 rounded-lg px-1 py-2 text-xs hover:bg-muted focus-visible:outline-ring aria-pressed:bg-accent aria-pressed:ring-2 aria-pressed:ring-primary">
                                 <span>{totals[index]}</span>
                                 <span className="mx-auto my-1 flex h-28 max-w-10 flex-col-reverse overflow-hidden rounded-t-md bg-muted/60">
                                     {moodOptions.map(mood => <span key={mood.key} style={{ height: `${day[mood.key] / peak * 100}%`, backgroundColor: mood.color }} />)}
                                 </span>
-                                {day.day}
+                                <span className="block">{day.day}</span>
+                                <span className="mt-0.5 block text-[10px] tabular-nums text-muted-foreground">{day.dateLabel}</span>
                             </button>)}
-                        </div>
-                        <div className="mt-3 border-t border-border pt-3" aria-live="polite">
-                            <div className="flex items-center justify-between text-sm font-medium">
-                                {selected ? `${selected.day} moods` : "Weekly moods"}
-                                {selected && <button type="button" className={sectionLink} onClick={() => setSelectedDay(null)}>Whole week</button>}
-                            </div>
-                            <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                                {displayTotal ? distribution.filter(item => item.value).map(item => <span key={item.key} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ backgroundColor: item.color }} />{item.label} {item.value}</span>) : summary ? "No check-ins recorded." : "Check-in data unavailable."}
-                            </div>
                         </div>
                     </div>
 

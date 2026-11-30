@@ -27,10 +27,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ orgId: 
     }
 
     const timezone = await getWorkspaceTimezone(orgId)
-    const days = workspaceDayBoundaries(timezone, 6)
-    const today = days[6]
+    const days = workspaceDayBoundaries(timezone, 13)
+    const currentWeekStart = days[7]
+    const today = days[13]
+    const tomorrow = days[14]
 
-    const checkInQuery = Mood.findOne({ organization, user, date: { $gte: today, $lt: days[7] } })
+    const checkInQuery = Mood.findOne({ organization, user, date: { $gte: today, $lt: tomorrow } })
         .sort({ date: -1 })
         .select("mood date rank -_id")
         .lean()
@@ -38,7 +40,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ orgId: 
     if (membership.role !== "owner") {
         const [ownCheckIn, ownRecentCheckIns] = await Promise.all([
             checkInQuery,
-            Mood.find({ organization, user, date: { $gte: days[0], $lt: days[7] } })
+            Mood.find({ organization, user, date: { $gte: currentWeekStart, $lt: tomorrow } })
                 .sort({ date: 1 })
                 .select("mood date rank -_id")
                 .lean(),
@@ -49,7 +51,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ orgId: 
     const [ownCheckIn, counts, participantsToday, activeMemberIds, weeklyParticipantIds] = await Promise.all([
         checkInQuery,
         Mood.aggregate([
-            { $match: { organization, date: { $gte: days[0], $lt: days[7] } } },
+            { $match: { organization, date: { $gte: days[0], $lt: tomorrow } } },
             { $bucket: {
                 groupBy: "$date",
                 boundaries: days,
@@ -62,18 +64,20 @@ export async function GET(_req: Request, { params }: { params: Promise<{ orgId: 
                 },
             } },
         ]),
-        Mood.distinct("user", { organization, date: { $gte: today, $lt: days[7] } }),
+        Mood.distinct("user", { organization, date: { $gte: today, $lt: tomorrow } }),
         Membership.distinct("user", { organization, isActive: true }),
-        Mood.distinct("user", { organization, date: { $gte: days[0], $lt: days[7] } }),
+        Mood.distinct("user", { organization, date: { $gte: currentWeekStart, $lt: tomorrow } }),
     ])
 
     const activeMemberIdsSet = new Set(activeMemberIds.map((id) => String(id)))
     const participantsThisWeek = weeklyParticipantIds.filter((id) => activeMemberIdsSet.has(String(id))).length
 
-    const trend = days.slice(0, 7).map((date) => {
-        const count = counts.find((entry) => entry._id.getTime() === date.getTime())
+    const countByDate = new Map(counts.map((entry) => [entry._id.getTime(), entry]))
+    const trend = days.slice(7, 14).map((date) => {
+        const count = countByDate.get(date.getTime())
         return {
             day: date.toLocaleDateString("en-US", { weekday: "short", timeZone: timezone }),
+            dateLabel: date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: timezone }),
             happy: count?.happy ?? 0,
             neutral: count?.neutral ?? 0,
             sad: count?.sad ?? 0,
@@ -81,11 +85,22 @@ export async function GET(_req: Request, { params }: { params: Promise<{ orgId: 
             excited: count?.excited ?? 0,
         }
     })
+    const previousWeek = days.slice(0, 7).reduce((total, date) => {
+        const count = countByDate.get(date.getTime())
+        const dayTotal = count
+            ? count.happy + count.neutral + count.sad + count.stressed + count.excited
+            : 0
+        return {
+            positive: total.positive + (count ? count.happy + count.excited : 0),
+            total: total.total + dayTotal,
+        }
+    }, { positive: 0, total: 0 })
 
     return NextResponse.json({
         checkedInToday: Boolean(ownCheckIn),
         ownCheckIn,
         trend,
+        previousWeek,
         participantsToday: participantsToday.length,
         participantsThisWeek,
         activeMemberCount: activeMemberIdsSet.size,

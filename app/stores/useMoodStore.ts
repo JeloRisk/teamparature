@@ -2,7 +2,7 @@ import { useMoodAnalyticsStore } from "./useMoodAnalyticsStore"
 import { create } from "zustand"
 
 type Mood = "happy" | "neutral" | "sad" | "stressed" | "excited"
-type Trend = Record<Mood, number> & { day: string }
+type Trend = Record<Mood, number> & { day: string; dateLabel: string }
 export type OwnCheckIn = { mood: Mood; date: string; rank?: number }
 export type OwnRecentCheckIn = OwnCheckIn & { rank: number }
 
@@ -12,6 +12,7 @@ export interface MoodSummary {
     ownRecentCheckIns?: OwnRecentCheckIn[]
     timezone?: string
     trend?: Trend[]
+    previousWeek?: { positive: number; total: number }
     participantsToday?: number
     participantsThisWeek?: number
     activeMemberCount?: number
