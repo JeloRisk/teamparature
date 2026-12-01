@@ -57,6 +57,11 @@ function OutcomeBadge({ outcome, detailed = false }: { outcome: Entry["outcome"]
     return <Badge variant="outline" className={`max-w-full shrink-0 rounded-full border-transparent px-2 whitespace-normal ${appearance.className}`}>{label}</Badge>
 }
 
+function formatFilterDate(value: string) {
+    const [year, month, day] = value.split("-").map(Number)
+    return new Date(year, month - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+}
+
 export default function ActivityView({ orgId, timezone }: { orgId: string; timezone: string }) {
     const [action, setAction] = useState("all")
     const [search, setSearch] = useState("")
@@ -129,6 +134,16 @@ export default function ActivityView({ orgId, timezone }: { orgId: string; timez
         setPage(1)
     }
 
+    function clearActivityFilters() {
+        setSearch("")
+        setAction("all")
+        setStart("")
+        setEnd("")
+        setPage(1)
+    }
+
+    const hasActiveFilters = Boolean(search || filterCount)
+
     const columns: { key: SortColumn; label: string }[] = [
         { key: "actorName", label: "Who" },
         { key: "action", label: "Activity" },
@@ -166,6 +181,7 @@ export default function ActivityView({ orgId, timezone }: { orgId: string; timez
                 aria-label={`Sort by ${column.label}, ${nextOrder}`}>
                 {column.label}<Icon className={`size-3.5 ${active ? "opacity-100" : "opacity-40 group-hover:opacity-100"}`} aria-hidden="true" />
             </button>
+            {column.key === "createdAt" && <span className="block px-2 text-[10px] font-normal text-muted-foreground">{timezone}</span>}
         </TableHead>
     }
 
@@ -200,7 +216,28 @@ export default function ActivityView({ orgId, timezone }: { orgId: string; timez
                     <div className="min-w-0 space-y-2"><label htmlFor="activity-end" className="block text-xs font-medium text-muted-foreground">Through</label><Input id="activity-end" className="h-11 w-full min-w-0 rounded-xl border-border bg-card px-3" type="date" value={end} min={start || undefined} onChange={event => { setEnd(event.target.value); setPage(1) }} /></div>
                 </div>
             </div>
+            <div className="hidden items-center justify-between gap-3 pt-3 @3xl:flex">
+                <p aria-live="polite" className="text-xs text-muted-foreground">
+                    {loading ? "Updating activity…" : error ? "Activity could not be updated" : hasActiveFilters ? `Showing ${total} matching ${total === 1 ? "event" : "events"}` : "Showing all activity"}
+                </p>
+                {hasActiveFilters && <Button type="button" variant="ghost" className="min-h-9 px-2 text-xs text-primary" onClick={clearActivityFilters}>Clear all</Button>}
+            </div>
         </section>
+        {filterCount > 0 && <div role="group" aria-label="Applied activity filters" className="flex flex-wrap items-center gap-2 @3xl:hidden">
+            {action !== "all" && <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-3 text-xs text-foreground">
+                <span>Activity: {activityActions[action as ActivityAction]}</span>
+                <button type="button" aria-label={`Clear activity type filter: ${activityActions[action as ActivityAction]}`} className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { setAction("all"); setPage(1) }}><X aria-hidden="true" className="size-3.5" /></button>
+            </span>}
+            {start && <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-3 text-xs text-foreground">
+                <span>From {formatFilterDate(start)}</span>
+                <button type="button" aria-label={`Clear start date filter: ${formatFilterDate(start)}`} className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { setStart(""); setPage(1) }}><X aria-hidden="true" className="size-3.5" /></button>
+            </span>}
+            {end && <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-3 text-xs text-foreground">
+                <span>To {formatFilterDate(end)}</span>
+                <button type="button" aria-label={`Clear end date filter: ${formatFilterDate(end)}`} className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { setEnd(""); setPage(1) }}><X aria-hidden="true" className="size-3.5" /></button>
+            </span>}
+            <Button type="button" variant="ghost" className="min-h-9 px-2 text-xs text-primary" onClick={() => { setAction("all"); setStart(""); setEnd(""); setPage(1) }}>Clear filters</Button>
+        </div>}
         <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
             <SheetContent side="bottom" className="max-h-[90dvh] gap-0 rounded-t-2xl border-0 [&>button]:size-10 [&>button]:top-6 [&>button]:right-3 [&>button]:flex [&>button]:items-center [&>button]:justify-center">
                 <div aria-hidden="true" className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-muted-foreground/30" />
@@ -209,6 +246,8 @@ export default function ActivityView({ orgId, timezone }: { orgId: string; timez
                     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
                         <div className="space-y-2"><label htmlFor="mobile-activity-type" className="block text-sm font-medium">Activity type</label><select id="mobile-activity-type" value={draftAction} onChange={event => setDraftAction(event.target.value)} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-base"><option value="all">All activity</option>{Object.entries(activityActions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div>
                         <fieldset className="min-w-0 space-y-3">
+                            <legend className="sr-only">Activity date range</legend>
+                            <p id="activity-date-help" className="sr-only">The end date must be on or after the start date.</p>
                             <div className="grid min-w-0 grid-cols-2 gap-3">
                                 <div className="min-w-0 space-y-2"><label htmlFor="mobile-activity-from" className="block text-sm font-medium">Start date</label><Input id="mobile-activity-from" aria-describedby="activity-date-help" type="date" className="h-11 w-full min-w-0 rounded-xl px-2 text-base" value={draftStart} max={draftEnd || undefined} onChange={event => setDraftStart(event.target.value)} /></div>
                                 <div className="min-w-0 space-y-2"><label htmlFor="mobile-activity-through" className="block text-sm font-medium">End date</label><Input id="mobile-activity-through" aria-describedby="activity-date-help" type="date" className="h-11 w-full min-w-0 rounded-xl px-2 text-base" value={draftEnd} min={draftStart || undefined} onChange={event => setDraftEnd(event.target.value)} /></div>
@@ -216,12 +255,12 @@ export default function ActivityView({ orgId, timezone }: { orgId: string; timez
                             {(draftStart || draftEnd) && <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-medium text-primary focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { setDraftStart(""); setDraftEnd("") }}>Clear dates</button>}
                         </fieldset>
                     </div>
-                    <div className="flex gap-3 border-t border-border p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"><Button type="button" variant="outline" className="min-h-11 flex-1 rounded-xl" onClick={() => { setDraftAction("all"); setDraftStart(""); setDraftEnd(""); setAction("all"); setStart(""); setEnd(""); setPage(1) }}>Reset</Button><Button type="submit" className="min-h-11 flex-1 rounded-xl">Apply filters</Button></div>
+                    <div className="flex gap-3 border-t border-border p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"><Button type="button" variant="outline" className="min-h-11 flex-1 rounded-xl" onClick={() => { setDraftAction("all"); setDraftStart(""); setDraftEnd(""); clearActivityFilters(); setFiltersOpen(false) }}>Reset</Button><Button type="submit" className="min-h-11 flex-1 rounded-xl">Apply filters</Button></div>
                 </form>
             </SheetContent>
         </Sheet>
-        <section aria-label="Workspace activity history" className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
-            <div className="hidden overflow-x-auto md:block">
+        <section aria-label="Workspace activity history" aria-busy={loading} className="@container min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
+            <div className="hidden overflow-x-auto @3xl:block">
             <Table aria-label="Workspace activity history" className="w-full min-w-[48rem] table-fixed">
                 <TableHeader><TableRow className="bg-muted/40">
                     {columns.slice(0, 3).map(sortableHeader)}
@@ -247,12 +286,13 @@ export default function ActivityView({ orgId, timezone }: { orgId: string; timez
                             </time>
                         </TableCell>
                     </TableRow>)
-                    : <TableRow><TableCell colSpan={5} className="py-12 text-center"><History className="mx-auto mb-3 size-7 text-muted-foreground" /><p className="font-medium">{search || action !== "all" || start || end ? "No matching activity" : "No activity recorded yet"}</p><p className="mt-1 text-sm text-muted-foreground">{search || action !== "all" || start || end ? "Try clearing a filter or broadening the date range." : "Only actions recorded since Activity History was enabled are available."}</p></TableCell></TableRow>}
+                    : <TableRow><TableCell colSpan={5} className="py-12 text-center"><History className="mx-auto mb-3 size-7 text-muted-foreground" /><p className="font-medium">{hasActiveFilters ? "No matching activity" : "No activity recorded yet"}</p><p className="mt-1 text-sm text-muted-foreground">{hasActiveFilters ? "Try clearing a filter or broadening the date range." : "Only actions recorded since Activity History was enabled are available."}</p>{hasActiveFilters && <Button type="button" variant="outline" className="mt-4 min-h-10 rounded-xl" onClick={clearActivityFilters}>Clear search and filters</Button>}</TableCell></TableRow>}
                 </TableBody>
             </Table>
             </div>
-            <div className="md:hidden" aria-live="polite">
-                {loading ? <p role="status" className="px-4 py-8 text-center text-sm text-muted-foreground">Loading activity history…</p>
+            <div className="@3xl:hidden">
+                <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">Times shown in <span className="font-medium text-foreground">{timezone}</span></p>
+                {loading ? <div role="status" className="space-y-4 px-4 py-4"><span className="sr-only">Loading activity history</span>{[0, 1, 2].map(item => <div key={item} aria-hidden="true" className="space-y-3 border-b border-border py-3 last:border-0"><div className="h-3 w-28 animate-pulse rounded bg-muted" /><div className="flex items-start justify-between gap-4"><div className="min-w-0 flex-1 space-y-2"><div className="h-4 w-44 max-w-full animate-pulse rounded bg-muted" /><div className="h-3 w-32 max-w-full animate-pulse rounded bg-muted" /></div><div className="h-6 w-20 animate-pulse rounded-full bg-muted" /></div></div>)}</div>
                 : error ? <div className="px-4 py-8 text-center"><p role="alert" className="text-sm">{error}</p><Button variant="outline" className="mt-3 rounded-xl" onClick={() => setRevision(value => value + 1)}>Retry</Button></div>
                 : activityGroups.length ? activityGroups.map(group => <section key={group.key} aria-label={group.label} className="border-b border-border last:border-b-0">
                     <h3 className="border-b border-border bg-muted/50 px-4 py-2 text-xs font-semibold tracking-wide text-foreground sm:px-5">{group.label}</h3>
@@ -270,14 +310,14 @@ export default function ActivityView({ orgId, timezone }: { orgId: string; timez
                         </article>)}
                     </div>
                 </section>)
-                : <div className="px-4 py-10 text-center"><History className="mx-auto mb-3 size-7 text-muted-foreground" /><p className="font-medium">{search || action !== "all" || start || end ? "No matching activity" : "No activity recorded yet"}</p><p className="mt-1 text-sm text-muted-foreground">{search || action !== "all" || start || end ? "Try clearing a filter or broadening the date range." : "Only actions recorded since Activity History was enabled are available."}</p></div>}
+                : <div className="px-4 py-10 text-center"><History className="mx-auto mb-3 size-7 text-muted-foreground" /><p className="font-medium">{hasActiveFilters ? "No matching activity" : "No activity recorded yet"}</p><p className="mt-1 text-sm text-muted-foreground">{hasActiveFilters ? "Try clearing a filter or broadening the date range." : "Only actions recorded since Activity History was enabled are available."}</p>{hasActiveFilters && <Button type="button" variant="outline" className="mt-4 min-h-10 rounded-xl" onClick={clearActivityFilters}>Clear search and filters</Button>}</div>}
             </div>
-            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm">
+            <footer className="flex flex-col gap-3 border-t border-border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
                 <span className="text-muted-foreground">{total ? `${(page - 1) * 20 + 1}–${Math.min(page * 20, total)} of ${total} events` : "0 events"}</span>
-                <div className="flex items-center gap-3">
-                    <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage(value => value - 1)}>Previous</Button>
-                    <span>Page {page} of {Math.max(1, Math.ceil(total / 20))}</span>
-                    <Button variant="outline" size="sm" disabled={loading || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Next</Button>
+                <div className="flex items-center justify-between gap-3 sm:justify-end">
+                    <Button variant="outline" className="min-h-11 rounded-xl px-4" disabled={loading || page <= 1} onClick={() => setPage(value => value - 1)}>Previous</Button>
+                    <span className="min-w-20 text-center tabular-nums text-muted-foreground">Page {page} of {Math.max(1, Math.ceil(total / 20))}</span>
+                    <Button variant="outline" className="min-h-11 rounded-xl px-4" disabled={loading || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Next</Button>
                 </div>
             </footer>
         </section>
