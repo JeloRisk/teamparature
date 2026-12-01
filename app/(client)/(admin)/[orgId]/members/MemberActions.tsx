@@ -36,6 +36,8 @@ export default function MemberActions({ orgId, id, role, email, isActive = true 
             label={action === "remove_member" ? "Remove member" : role === "owner" ? "Make member" : "Make owner"}
             description={action === "remove_member"
                 ? `Remove ${email} from this workspace? They will lose access. Their past check-ins will remain in reporting.`
-                : `Change the workspace role for ${email}? Owners can manage people, invitations, and delete the workspace.`} />}
+                : role === "owner"
+                    ? `Make ${email} a Member? Members can submit check-ins and review their own history. They will no longer manage invitations, member roles, team analytics, activity history, or workspace settings.`
+                    : `Make ${email} an Owner? Owners can manage invitations, member roles, team analytics, activity history, and workspace settings.`} />}
     </>
 }

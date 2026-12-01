@@ -24,9 +24,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ orgId: 
 
     try {
         const body = await req.json()
-        const actions = ["remove_member", "restore_member", "change_role", "cancel_invitation", "delete_workspace", "update_workspace"]
+        const actions = ["remove_member", "remove_members", "restore_member", "change_role", "cancel_invitation", "delete_workspace", "update_workspace"]
         if (!actions.includes(body.action)) throw new ManagementError("Invalid action", 400)
-        if (!["delete_workspace", "update_workspace"].includes(body.action) && (typeof body.id !== "string" || !Types.ObjectId.isValid(body.id)))
+        if (body.action === "remove_members" && (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 50 || body.ids.some((id: unknown) => typeof id !== "string" || !Types.ObjectId.isValid(id))))
+            throw new ManagementError("Select between 1 and 50 valid members", 400)
+        if (!["delete_workspace", "update_workspace", "remove_members"].includes(body.action) && (typeof body.id !== "string" || !Types.ObjectId.isValid(body.id)))
             throw new ManagementError("Invalid record", 400)
         if (body.action === "change_role" && !["owner", "member"].includes(body.role))
             throw new ManagementError("Invalid role", 400)
@@ -43,6 +45,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ orgId: 
         await connectDB()
         await Activity.init()
         const session = await mongoose.startSession()
+        let removedCount = 0
         try {
             await session.withTransaction(async () => {
                 // Serialize workspace administration so concurrent owner changes cannot remove the last owner.
@@ -50,6 +53,35 @@ export async function POST(req: Request, { params }: { params: Promise<{ orgId: 
                 if (!organization) throw new ManagementError("Workspace not found", 404)
                 const actor = await Membership.findOne({ organization: orgId, user: auth.user.id, isActive: true }).session(session)
                 if (actor?.role !== "owner") throw new ManagementError("Owner access required", 403)
+
+                if (body.action === "remove_members") {
+                    const ids = [...new Set(body.ids as string[])]
+                    if (ids.length !== body.ids.length) throw new ManagementError("Remove duplicate member selections and try again", 400)
+                    const targets = await Membership.find({
+                        _id: { $in: ids }, organization: orgId, isActive: true, role: "member",
+                    }).session(session)
+                    if (targets.length !== ids.length)
+                        throw new ManagementError("Some selected members have changed. Refresh the list and try again.", 409)
+
+                    const users = await User.find({ _id: { $in: targets.map(target => target.user) } }).select("email").session(session)
+                    const emailsByUser = new Map(users.map(user => [String(user._id), user.email]))
+                    for (const target of targets) {
+                        target.isActive = false
+                        await target.save({ session })
+                    }
+                    await Activity.create(targets.map(target => ({
+                        organization: orgId,
+                        actor: auth.user.id,
+                        actorName: auth.user.name || auth.user.email || "Workspace owner",
+                        action: "member_removed",
+                        targetId: target._id,
+                        targetLabel: emailsByUser.get(String(target.user)) || "Deleted account",
+                        previousRole: target.role,
+                        newRole: target.role,
+                    })), { session })
+                    removedCount = targets.length
+                    return
+                }
 
                 if (body.action === "update_workspace") {
                     await Organization.updateOne({ _id: orgId }, {
@@ -136,7 +168,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ orgId: 
         } finally {
             await session.endSession()
         }
-        return NextResponse.json({ success: true })
+        return NextResponse.json({ success: true, ...(removedCount ? { removedCount } : {}) })
     } catch (error) {
         if (error instanceof ManagementError)
             return NextResponse.json({ error: error.message }, { status: error.status })
