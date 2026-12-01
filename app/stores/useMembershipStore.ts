@@ -23,7 +23,9 @@ interface MembershipState {
     activeMembership: Membership | null
     organization: Organization | null
     loading: boolean
+    membershipsLoaded: boolean
     error: string | null
+    membershipError: string | null
     fetchMemberships: () => Promise<void>
     setActiveMembership: (membership: Membership) => void
     fetchOrganizationDetails: (orgId: string) => Promise<Organization | null>
@@ -37,12 +39,14 @@ export const useMembershipStore = create<MembershipState>((set, get) => ({
     activeMembership: null,
     organization: null,
     loading: false,
+    membershipsLoaded: false,
     error: null,
+    membershipError: null,
 
 
     fetchMemberships: async () => {
         if (get().memberships.length > 0 || get().loading) return
-        set({ loading: true, error: null })
+        set({ loading: true, error: null, membershipError: null })
 
         try {
             const res = await fetch("/api/me/memberships", { signal: AbortSignal.timeout(15000) })
@@ -52,10 +56,14 @@ export const useMembershipStore = create<MembershipState>((set, get) => ({
                 memberships: data.memberships || [],
                 activeMembership: data.memberships?.[0] || null,
                 loading: false,
+                membershipsLoaded: true,
+                error: null,
+                membershipError: null,
             })
         } catch (err: unknown) {
             console.error("Membership fetch error:", err)
-            set({ loading: false, error: getErrorMessage(err) })
+            const message = getErrorMessage(err)
+            set({ loading: false, membershipsLoaded: true, error: message, membershipError: message })
         }
     },
 

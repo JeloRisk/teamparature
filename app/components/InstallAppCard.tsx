@@ -40,6 +40,7 @@ export default function InstallAppCard() {
     }, [])
 
     if (installed) return null
+    if (!installPrompt && !isIOS) return null
 
     const install = async () => {
         if (!installPrompt) return
@@ -65,7 +66,7 @@ export default function InstallAppCard() {
                     <p className="mt-1 text-sm text-muted-foreground">Add it to your home screen for a focused, app-like experience.</p>
                     <Button type="button" onClick={install} className="mt-3 h-11 rounded-xl px-4">Install app</Button>
                     {installError && <p role="alert" className="mt-2 text-sm text-destructive">Couldn’t open the install prompt. Try your browser menu instead.</p>}
-                </> : isIOS ? <p className="mt-1 text-sm text-muted-foreground">Tap Share in Safari, then choose “Add to Home Screen.”</p> : <p className="mt-1 text-sm text-muted-foreground">Use your browser menu to add this page to your home screen.</p>}
+                </> : <p className="mt-1 text-sm text-muted-foreground">In Safari, tap Share, then choose “Add to Home Screen.”</p>}
             </div>
         </div>
     </section>
